@@ -1,0 +1,6 @@
+{
+  "name": "AGROECOSYSTEM - Agricultural Research Simulation",
+  "description": "Phase 1 deterministic multi-agent agricultural research simulation modeling crops, weather, soil dynamics, markets, and farmer decision-making.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
