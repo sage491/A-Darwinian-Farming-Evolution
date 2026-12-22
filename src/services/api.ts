@@ -4,78 +4,79 @@ import { DeterministicSimulationEngine, CROPS } from './simulationEngine';
 const API_BASE = '/api/simulation';
 const fallbackEngine = new DeterministicSimulationEngine(42);
 
-export async function fetchSimulationState(): Promise<SimulationState> {
-  try {
-    const res = await fetch(`${API_BASE}/state`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {
-    // Graceful fallback to client deterministic engine
+// Cache whether the optional Python FastAPI backend is reachable so calls never stall on timeouts.
+let backendStatus: 'unknown' | 'online' | 'offline' = 'unknown';
+
+async function tryFetchJson<T>(path: string, init?: RequestInit, timeoutMs: number = 1200): Promise<T | null> {
+  if (backendStatus === 'offline') {
+    return null;
   }
-  return fallbackEngine.getState();
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) {
+      if (backendStatus === 'unknown') backendStatus = 'offline';
+      return null;
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      if (backendStatus === 'unknown') backendStatus = 'offline';
+      return null;
+    }
+    const data = (await res.json()) as T;
+    backendStatus = 'online';
+    return data;
+  } catch {
+    if (backendStatus === 'unknown') backendStatus = 'offline';
+    return null;
+  }
+}
+
+export async function fetchSimulationState(): Promise<SimulationState> {
+  const remote = await tryFetchJson<SimulationState>('/state', undefined, 800);
+  return remote ?? fallbackEngine.getState();
 }
 
 export async function runSimulation(years: number = 1): Promise<SimulationState> {
-  try {
-    const res = await fetch(`${API_BASE}/run`, {
+  const remote = await tryFetchJson<SimulationState>(
+    '/run',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ years }),
-      signal: AbortSignal.timeout(2000),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {
-    // Graceful fallback
-  }
-  return fallbackEngine.run(years);
+    },
+    1500
+  );
+  return remote ?? fallbackEngine.run(years);
 }
 
 export async function resetSimulation(seed: number = 42): Promise<SimulationState> {
-  try {
-    const res = await fetch(`${API_BASE}/reset`, {
+  const remote = await tryFetchJson<SimulationState>(
+    '/reset',
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ seed }),
-      signal: AbortSignal.timeout(2000),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {
-    // Graceful fallback
-  }
-  return fallbackEngine.reset(seed);
+    },
+    1500
+  );
+  return remote ?? fallbackEngine.reset(seed);
 }
 
 export async function fetchFarmers(): Promise<FarmerAgent[]> {
-  try {
-    const res = await fetch(`${API_BASE}/farmers`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) return await res.json();
-  } catch {
-    // Graceful fallback
-  }
-  return fallbackEngine.getState().farmers;
+  const remote = await tryFetchJson<FarmerAgent[]>('/farmers', undefined, 800);
+  return remote ?? fallbackEngine.getState().farmers;
 }
 
 export async function fetchHistory(): Promise<HistoryPoint[]> {
-  try {
-    const res = await fetch(`${API_BASE}/history`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) return await res.json();
-  } catch {
-    // Graceful fallback
-  }
-  return fallbackEngine.getState().history;
+  const remote = await tryFetchJson<HistoryPoint[]>('/history', undefined, 800);
+  return remote ?? fallbackEngine.getState().history;
 }
 
 export async function fetchCrops(): Promise<Record<string, CropDefinition>> {
-  try {
-    const res = await fetch(`${API_BASE}/crops`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) return await res.json();
-  } catch {
-    // Graceful fallback
-  }
-  return CROPS;
+  const remote = await tryFetchJson<Record<string, CropDefinition>>('/crops', undefined, 800);
+  return remote ?? CROPS;
 }

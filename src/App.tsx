@@ -22,7 +22,7 @@ export default function App() {
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [autoPlay, setAutoPlay] = useState<boolean>(false);
-  const autoPlayRef = useRef<NodeJS.Timeout | null>(null);
+  const autoPlayRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Initial load
   useEffect(() => {
@@ -95,22 +95,30 @@ export default function App() {
 
   // Auto-play interval effect
   useEffect(() => {
-    if (autoPlay) {
-      autoPlayRef.current = setInterval(() => {
-        if (state && state.current_year < state.max_years && !isSimulating) {
-          handleStep();
-        } else {
-          setAutoPlay(false);
-        }
-      }, 1200);
-    } else {
+    if (!autoPlay) {
       if (autoPlayRef.current) {
         clearInterval(autoPlayRef.current);
         autoPlayRef.current = null;
       }
+      return;
     }
+
+    if (state && state.current_year >= state.max_years) {
+      setAutoPlay(false);
+      return;
+    }
+
+    autoPlayRef.current = setInterval(() => {
+      if (state && state.current_year < state.max_years && !isSimulating) {
+        handleStep();
+      }
+    }, 1000);
+
     return () => {
-      if (autoPlayRef.current) clearInterval(autoPlayRef.current);
+      if (autoPlayRef.current) {
+        clearInterval(autoPlayRef.current);
+        autoPlayRef.current = null;
+      }
     };
   }, [autoPlay, state, isSimulating]);
 

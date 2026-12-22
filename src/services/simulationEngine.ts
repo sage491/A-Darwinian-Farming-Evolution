@@ -1,6 +1,6 @@
 /**
  * AGROECOSYSTEM - Deterministic Simulation Engine
- * Port of the core 15-step agricultural model for seamless client/server execution.
+ * Complete 15-step agricultural research model aligned with the Python backend specification.
  */
 import {
   SimulationState,
@@ -13,40 +13,65 @@ import {
 export const CROPS: Record<string, CropDefinition> = {
   Wheat: {
     name: 'Wheat',
-    base_yield: 4.5,
-    water_requirement: 4500,
-    min_temp: 10.0,
+    base_yield: 3.8,
+    water_requirement: 4200, // 420 mm/season (1 mm over 1 ha = 10 m³)
+    min_temp: 12.0,
     optimal_temp: 20.0,
     max_temp: 32.0,
-    base_cost: 450.0,
-    base_price: 220.0,
-    soil_depletion: 0.04,
+    base_cost: 420.0,
+    base_price: 230.0,
+    soil_depletion: 0.025,
     drought_tolerance: 0.75,
   },
   Rice: {
     name: 'Rice',
-    base_yield: 6.0,
-    water_requirement: 9500,
+    base_yield: 5.2,
+    water_requirement: 9800, // 980 mm/season
     min_temp: 18.0,
-    optimal_temp: 28.0,
+    optimal_temp: 26.0,
     max_temp: 38.0,
-    base_cost: 750.0,
-    base_price: 340.0,
-    soil_depletion: 0.07,
-    drought_tolerance: 0.35,
+    base_cost: 740.0,
+    base_price: 310.0,
+    soil_depletion: 0.050,
+    drought_tolerance: 0.20,
   },
   Maize: {
     name: 'Maize',
-    base_yield: 7.5,
-    water_requirement: 6000,
-    min_temp: 14.0,
+    base_yield: 5.8,
+    water_requirement: 6200, // 620 mm/season
+    min_temp: 15.0,
     optimal_temp: 24.0,
     max_temp: 35.0,
     base_cost: 580.0,
-    base_price: 190.0,
-    soil_depletion: 0.055,
-    drought_tolerance: 0.60,
+    base_price: 205.0,
+    soil_depletion: 0.040,
+    drought_tolerance: 0.50,
   },
+};
+
+const BASELINE_DEMANDS: Record<string, number> = {
+  Wheat: 1450.0,
+  Rice: 1450.0,
+  Maize: 1950.0,
+};
+
+const PRICE_ELASTICITY = 0.55;
+const BASELINE_RAINFALL = 650.0;
+const BASELINE_TEMP = 21.5;
+const BASE_WATER_CAPACITY = 850000.0;
+
+// Calibrated 10-year climate shock schedule mirroring backend/simulation/weather.py
+const CLIMATE_SHOCKS: Record<number, { rain_mult: number; temp_shift: number }> = {
+  1: { rain_mult: 1.02, temp_shift: 0.2 },   // baseline stable
+  2: { rain_mult: 1.15, temp_shift: -0.4 },  // favorable moisture
+  3: { rain_mult: 0.65, temp_shift: 2.1 },   // severe regional drought & heat
+  4: { rain_mult: 0.78, temp_shift: 1.4 },   // lingering dry conditions
+  5: { rain_mult: 1.05, temp_shift: 0.1 },   // return to normal
+  6: { rain_mult: 1.38, temp_shift: -0.8 },  // excessive rainfall & waterlogging risk
+  7: { rain_mult: 0.88, temp_shift: 0.9 },   // moderate dry spell
+  8: { rain_mult: 1.08, temp_shift: -0.2 },  // balanced conditions
+  9: { rain_mult: 0.70, temp_shift: 2.4 },   // secondary drought shock
+  10: { rain_mult: 1.12, temp_shift: -0.1 }, // stabilization year
 };
 
 function pseudoRandom(seed: number, step: number): number {
@@ -55,17 +80,18 @@ function pseudoRandom(seed: number, step: number): number {
 }
 
 export function createInitialFarmers(): FarmerAgent[] {
+  // Sums to exactly 1,000 ha across 10 heterogeneous commercial farm agents
   const specs = [
-    { id: 1, name: 'Avery Henderson', land_area: 120, risk_tolerance: 0.3, crop: 'Wheat', cash: 45000 },
-    { id: 2, name: 'Mateo Morales', land_area: 80, risk_tolerance: 0.7, crop: 'Rice', cash: 32000 },
-    { id: 3, name: 'Clara Johansson', land_area: 150, risk_tolerance: 0.4, crop: 'Maize', cash: 58000 },
-    { id: 4, name: 'Darius Vance', land_area: 60, risk_tolerance: 0.2, crop: 'Wheat', cash: 22000 },
-    { id: 5, name: 'Elena Rostova', land_area: 110, risk_tolerance: 0.6, crop: 'Rice', cash: 41000 },
-    { id: 6, name: 'Kiran Patel', land_area: 90, risk_tolerance: 0.5, crop: 'Maize', cash: 36000 },
-    { id: 7, name: 'Tariq Al-Mansoor', land_area: 140, risk_tolerance: 0.35, crop: 'Wheat', cash: 52000 },
-    { id: 8, name: 'Nadia Chen', land_area: 70, risk_tolerance: 0.8, crop: 'Rice', cash: 29000 },
-    { id: 9, name: 'Liam O’Connor', land_area: 100, risk_tolerance: 0.45, crop: 'Maize', cash: 39000 },
-    { id: 10, name: 'Sora Takahashi', land_area: 80, risk_tolerance: 0.5, crop: 'Wheat', cash: 31000 },
+    { id: 1, name: 'Avery Henderson', land_area: 120, experience: 24, risk_tolerance: 0.22, crop: 'Wheat', cash: 45000, fertility: 0.88 },
+    { id: 2, name: 'Mateo Morales', land_area: 80, experience: 18, risk_tolerance: 0.78, crop: 'Rice', cash: 32000, fertility: 0.84 },
+    { id: 3, name: 'Clara Johansson', land_area: 150, experience: 12, risk_tolerance: 0.52, crop: 'Maize', cash: 58000, fertility: 0.82 },
+    { id: 4, name: 'Darius Vance', land_area: 60, experience: 31, risk_tolerance: 0.18, crop: 'Wheat', cash: 22000, fertility: 0.87 },
+    { id: 5, name: 'Elena Rostova', land_area: 110, experience: 16, risk_tolerance: 0.85, crop: 'Rice', cash: 41000, fertility: 0.86 },
+    { id: 6, name: 'Kiran Patel', land_area: 90, experience: 9, risk_tolerance: 0.58, crop: 'Maize', cash: 36000, fertility: 0.83 },
+    { id: 7, name: 'Tariq Al-Mansoor', land_area: 140, experience: 21, risk_tolerance: 0.32, crop: 'Wheat', cash: 52000, fertility: 0.85 },
+    { id: 8, name: 'Nadia Chen', land_area: 70, experience: 15, risk_tolerance: 0.72, crop: 'Rice', cash: 29000, fertility: 0.89 },
+    { id: 9, name: 'Liam O’Connor', land_area: 100, experience: 8, risk_tolerance: 0.48, crop: 'Maize', cash: 39000, fertility: 0.81 },
+    { id: 10, name: 'Sora Takahashi', land_area: 80, experience: 26, risk_tolerance: 0.28, crop: 'Wheat', cash: 31000, fertility: 0.86 },
   ];
 
   return specs.map((s, idx) => ({
@@ -73,7 +99,7 @@ export function createInitialFarmers(): FarmerAgent[] {
     name: s.name,
     land_area: s.land_area,
     cash: s.cash,
-    experience: 8 + (idx % 12),
+    experience: s.experience,
     risk_tolerance: s.risk_tolerance,
     preferred_crop: s.crop,
     current_crop: s.crop,
@@ -83,7 +109,7 @@ export function createInitialFarmers(): FarmerAgent[] {
     revenue: 0.0,
     cost: 0.0,
     profit: 0.0,
-    soil_fertility: 0.85,
+    soil_fertility: s.fertility,
     grid_position: [Math.floor(idx / 5), idx % 5],
     water_satisfaction: 1.0,
     historical_profits: [],
@@ -98,13 +124,20 @@ export class DeterministicSimulationEngine {
   private farmers: FarmerAgent[];
   private history: HistoryPoint[] = [];
   private eventLogs: EventLog[] = [];
-  private waterStorageM3: number = 850000;
-  private marketPrices: Record<string, number> = { Wheat: 220.0, Rice: 340.0, Maize: 190.0 };
-  private rainfall: number = 650.0;
-  private temperature: number = 21.5;
-  private weatherCondition: 'Wet' | 'Normal' | 'Drought' | 'Heatwave' = 'Normal';
+  private waterStorageM3: number = BASE_WATER_CAPACITY;
+  private waterAvailability: number = 1.0;
+  private marketPrices: Record<string, number> = {
+    Wheat: CROPS.Wheat.base_price,
+    Rice: CROPS.Rice.base_price,
+    Maize: CROPS.Maize.base_price,
+  };
+  private rainfall: number = BASELINE_RAINFALL;
+  private temperature: number = BASELINE_TEMP;
+  private weatherCondition: string = 'Baseline';
   private rainfallAnomalyPct: number = 0.0;
   private temperatureAnomaly: number = 0.0;
+  private soilMoisture: number = 0.65;
+  private soilQuality: number = 0.82;
 
   constructor(seed: number = 42) {
     this.seed = seed;
@@ -119,12 +152,18 @@ export class DeterministicSimulationEngine {
       condition: 'Baseline',
       summary: `10 commercial farmer agents initialized across 1,000 ha regional basin. Baseline aquifer storage: ${(this.waterStorageM3 / 1000).toFixed(0)}k m³. Random seed: ${this.seed}.`,
       key_metrics: {
-        rainfall_mm: 650.0,
-        temp_c: 21.5,
-        soil_fertility: 0.85,
-        water_storage_m3: 850000,
+        rainfall_mm: BASELINE_RAINFALL,
+        temp_c: BASELINE_TEMP,
+        soil_fertility: this.getMeanSoilFertility(),
+        water_storage_m3: BASE_WATER_CAPACITY,
       },
     });
+  }
+
+  private getMeanSoilFertility(): number {
+    return parseFloat(
+      (this.farmers.reduce((acc, f) => acc + f.soil_fertility, 0) / this.farmers.length).toFixed(3)
+    );
   }
 
   public reset(seed: number = 42): SimulationState {
@@ -133,15 +172,70 @@ export class DeterministicSimulationEngine {
     this.farmers = createInitialFarmers();
     this.history = [];
     this.eventLogs = [];
-    this.waterStorageM3 = 850000;
-    this.marketPrices = { Wheat: 220.0, Rice: 340.0, Maize: 190.0 };
-    this.rainfall = 650.0;
-    this.temperature = 21.5;
-    this.weatherCondition = 'Normal';
+    this.waterStorageM3 = BASE_WATER_CAPACITY;
+    this.waterAvailability = 1.0;
+    this.marketPrices = {
+      Wheat: CROPS.Wheat.base_price,
+      Rice: CROPS.Rice.base_price,
+      Maize: CROPS.Maize.base_price,
+    };
+    this.rainfall = BASELINE_RAINFALL;
+    this.temperature = BASELINE_TEMP;
+    this.weatherCondition = 'Baseline';
     this.rainfallAnomalyPct = 0.0;
     this.temperatureAnomaly = 0.0;
+    this.soilMoisture = 0.65;
+    this.soilQuality = 0.82;
     this.recordBaseline();
     return this.getState();
+  }
+
+  private selectCropForFarmer(farmer: FarmerAgent): string {
+    let bestCrop = farmer.preferred_crop;
+    let bestScore = -Infinity;
+
+    for (const [cropName, crop] of Object.entries(CROPS)) {
+      const currentPrice = this.marketPrices[cropName] ?? crop.base_price;
+      const expectedYield = crop.base_yield * (farmer.soil_fertility / 0.85);
+      const expectedProfitPerHa = expectedYield * currentPrice - crop.base_cost;
+      const economicWeight = Math.max(100.0, expectedProfitPerHa);
+
+      // Hydrological viability response to rainfall & water availability
+      let waterFactor = 1.0;
+      if (this.rainfall < 500.0 || this.waterAvailability < 0.70) {
+        if (cropName === 'Rice') waterFactor = 0.25;
+        else if (cropName === 'Maize') waterFactor = 0.65;
+        else if (cropName === 'Wheat') waterFactor = 1.55;
+      } else if (this.rainfall > 800.0) {
+        if (cropName === 'Rice') waterFactor = 1.45;
+        else if (cropName === 'Wheat') waterFactor = 0.80;
+      }
+
+      // Heterogeneous risk attitude
+      let riskWeight = 1.0;
+      if (farmer.risk_tolerance < 0.30) {
+        riskWeight = cropName === 'Wheat' ? 1.80 : 0.50;
+      } else if (farmer.risk_tolerance < 0.50) {
+        riskWeight = cropName === 'Wheat' || cropName === 'Maize' ? 1.30 : 0.75;
+      } else if (farmer.risk_tolerance > 0.70) {
+        riskWeight = cropName === 'Rice' || cropName === 'Maize' ? 1.40 : 0.70;
+      }
+
+      // Specialty/equipment affinity
+      const specialtyFactor = cropName === farmer.preferred_crop ? 1.35 : 0.90;
+
+      // Crop rotation damping after 2 consecutive seasons of identical crop
+      const recentSame = farmer.historical_crops.slice(-2).filter((c) => c === cropName).length;
+      const rotationPenalty = recentSame >= 2 ? 0.75 : 1.0;
+
+      const score = economicWeight * waterFactor * riskWeight * specialtyFactor * rotationPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCrop = cropName;
+      }
+    }
+
+    return bestCrop;
   }
 
   public step(): SimulationState {
@@ -149,118 +243,175 @@ export class DeterministicSimulationEngine {
     this.currentYear += 1;
     const year = this.currentYear;
 
-    // STEP 1: Weather
-    const rVal = pseudoRandom(this.seed, year * 17);
-    const tVal = pseudoRandom(this.seed, year * 31);
-    this.rainfallAnomalyPct = (rVal - 0.5) * 60; // -30% to +30%
-    this.rainfall = Math.max(320, 650 * (1 + this.rainfallAnomalyPct / 100));
-    this.temperatureAnomaly = (tVal - 0.5) * 4.0; // -2°C to +2°C
-    this.temperature = 21.5 + this.temperatureAnomaly;
+    // -------------------------------------------------------------
+    // STEP 1: Generate Weather (climate shock schedule + seeded noise)
+    // -------------------------------------------------------------
+    const shock = CLIMATE_SHOCKS[year] || { rain_mult: 1.0, temp_shift: 0.0 };
+    const rainNoise = (pseudoRandom(this.seed, year * 17) - 0.5) * 90.0; // ±45 mm
+    const tempNoise = (pseudoRandom(this.seed, year * 31) - 0.5) * 1.4;  // ±0.7 °C
 
-    if (this.rainfallAnomalyPct < -18) this.weatherCondition = 'Drought';
-    else if (this.rainfallAnomalyPct > 18) this.weatherCondition = 'Wet';
-    else if (this.temperatureAnomaly > 1.4) this.weatherCondition = 'Heatwave';
-    else this.weatherCondition = 'Normal';
+    this.rainfall = Math.max(240.0, parseFloat((BASELINE_RAINFALL * shock.rain_mult + rainNoise).toFixed(1)));
+    this.temperature = parseFloat((BASELINE_TEMP + shock.temp_shift + tempNoise).toFixed(1));
+    this.rainfallAnomalyPct = parseFloat((((this.rainfall - BASELINE_RAINFALL) / BASELINE_RAINFALL) * 100.0).toFixed(1));
+    this.temperatureAnomaly = parseFloat((this.temperature - BASELINE_TEMP).toFixed(1));
 
-    // STEP 2 & 3 & 4: Farmer Observation & Crop Selection
+    if (this.rainfall < 480.0) this.weatherCondition = 'Drought';
+    else if (this.rainfall > 820.0) this.weatherCondition = 'Excessive Rainfall';
+    else if (this.temperature > 23.5) this.weatherCondition = 'Heat Stress';
+    else if (this.rainfall >= 600.0 && this.rainfall <= 740.0 && Math.abs(this.temperatureAnomaly) <= 1.0) {
+      this.weatherCondition = 'Favorable';
+    } else {
+      this.weatherCondition = 'Normal';
+    }
+
+    // -------------------------------------------------------------
+    // STEP 2, 3 & 4: Observe Environment & Select Crops
+    // -------------------------------------------------------------
     for (const farmer of this.farmers) {
-      // Rule-based decision based on price & risk & expected weather
-      let bestCrop = 'Wheat';
-      let bestScore = -999999;
-      for (const [cropName, cropDef] of Object.entries(CROPS)) {
-        const p = this.marketPrices[cropName] || cropDef.base_price;
-        const expectedYield = cropDef.base_yield * (0.8 + 0.2 * farmer.soil_fertility);
-        const expectedMargin = (expectedYield * p) - cropDef.base_cost;
-        const droughtPenalty = (1 - cropDef.drought_tolerance) * (this.rainfall < 550 ? 250 : 0);
-        const riskPenalty = (1 - farmer.risk_tolerance) * (cropName === 'Rice' ? 120 : 40);
-        const score = expectedMargin - droughtPenalty - riskPenalty;
-        if (score > bestScore) {
-          bestScore = score;
-          bestCrop = cropName;
-        }
-      }
-      farmer.current_crop = bestCrop;
+      farmer.current_crop = this.selectCropForFarmer(farmer);
+    }
+
+    // -------------------------------------------------------------
+    // STEP 5: Allocate Land
+    // -------------------------------------------------------------
+    for (const farmer of this.farmers) {
       farmer.crop_area = farmer.land_area;
     }
 
-    // STEP 5 & 6: Water Usage
-    let totalWaterDemand = 0;
+    // -------------------------------------------------------------
+    // STEP 6: Calculate Water Usage & Update Regional Hydrology
+    // -------------------------------------------------------------
+    // Direct rainfall meets part of crop ET; only supplementary irrigation draws from groundwater/reservoir.
+    let totalIrrigationDemandM3 = 0.0;
     for (const farmer of this.farmers) {
-      const cropDef = CROPS[farmer.current_crop];
-      totalWaterDemand += farmer.crop_area * cropDef.water_requirement;
+      const crop = CROPS[farmer.current_crop];
+      const waterReqMm = crop.water_requirement / 10.0;
+      const supplementaryDepthMm = Math.max(40.0, waterReqMm - this.rainfall * 0.72);
+      // 1 mm over 1 ha = 10 m³; groundwater covers 50% of supplementary demand (surface diversion covers remainder)
+      const groundwaterNeed = supplementaryDepthMm * 10.0 * farmer.crop_area * 0.50;
+      totalIrrigationDemandM3 += groundwaterNeed;
     }
 
-    const naturalRecharge = (this.rainfall / 650) * 450000;
-    const availableWater = this.waterStorageM3 + naturalRecharge;
-    const waterStressRatio = totalWaterDemand / Math.max(10000, availableWater);
+    // Basin catchment recharge from annual precipitation
+    const naturalRecharge = this.rainfall * 10000.0 * 0.14;
+    const naturalLoss = BASE_WATER_CAPACITY * 0.10;
+    const grossAvailable = Math.max(
+      250000.0,
+      Math.min(BASE_WATER_CAPACITY * 1.6, this.waterStorageM3 + naturalRecharge - naturalLoss)
+    );
 
-    let waterSatisfaction = 1.0;
-    if (waterStressRatio > 1.0) {
-      waterSatisfaction = Math.max(0.4, 1.0 / waterStressRatio);
-      this.waterStorageM3 = Math.max(50000, this.waterStorageM3 - (totalWaterDemand * 0.7));
-    } else {
-      waterSatisfaction = 1.0;
-      this.waterStorageM3 = Math.min(1500000, this.waterStorageM3 + naturalRecharge - totalWaterDemand);
-    }
+    const waterStressRatio = parseFloat((totalIrrigationDemandM3 / Math.max(10000.0, grossAvailable)).toFixed(2));
+    const sustainableLimit = grossAvailable * 0.85;
+    const actualWaterUsed = Math.round(Math.min(totalIrrigationDemandM3, sustainableLimit));
 
-    // STEP 7 & 8: Yield, Production, & Soil Update
+    this.waterStorageM3 = Math.round(Math.max(120000.0, grossAvailable - actualWaterUsed));
+    this.waterAvailability =
+      totalIrrigationDemandM3 > 0
+        ? Math.max(0.35, Math.min(1.0, actualWaterUsed / totalIrrigationDemandM3))
+        : 1.0;
+
+    // -------------------------------------------------------------
+    // STEP 7 & 9: Calculate Crop Yield & Production
+    // -------------------------------------------------------------
+    const cropCounts: Record<string, number> = { Wheat: 0, Rice: 0, Maize: 0 };
     const supplies: Record<string, number> = { Wheat: 0, Rice: 0, Maize: 0 };
-    let totalBasinProduction = 0;
-    let totalBasinProfit = 0;
+    let totalBasinProduction = 0.0;
 
     for (const farmer of this.farmers) {
-      const cropDef = CROPS[farmer.current_crop];
-      farmer.water_satisfaction = waterSatisfaction;
+      const crop = CROPS[farmer.current_crop];
+      cropCounts[crop.name] = (cropCounts[crop.name] || 0) + 1;
+      farmer.water_satisfaction = parseFloat(this.waterAvailability.toFixed(2));
 
-      // Yield calculation
-      const waterFactor = 0.5 + 0.5 * Math.min(1.0, waterSatisfaction / (1.05 - cropDef.drought_tolerance * 0.2));
-      const soilFactor = 0.6 + 0.4 * farmer.soil_fertility;
-      const tempDiff = Math.abs(this.temperature - cropDef.optimal_temp);
-      const tempFactor = Math.max(0.5, 1.0 - (tempDiff * 0.03));
+      const waterReqMm = crop.water_requirement / 10.0;
+      const neededIrrigation = Math.max(0.0, waterReqMm - this.rainfall);
+      const suppliedIrrigation = neededIrrigation * Math.max(0.20, Math.min(1.0, this.waterAvailability));
+      const totalWaterReceived = this.rainfall + suppliedIrrigation;
+      const waterRatio = totalWaterReceived / waterReqMm;
 
-      const realizedYield = cropDef.base_yield * waterFactor * soilFactor * tempFactor;
-      farmer.yield_per_ha = parseFloat(realizedYield.toFixed(2));
+      let waterFactor = 1.0;
+      if (waterRatio >= 1.0) {
+        if (waterRatio > 1.45) {
+          const excess = waterRatio - 1.45;
+          waterFactor = Math.max(0.70, 1.05 - excess * (crop.name !== 'Rice' ? 0.40 : 0.08));
+        } else {
+          waterFactor = Math.min(1.12, 0.96 + 0.12 * (waterRatio - 1.0));
+        }
+      } else {
+        const deficit = 1.0 - waterRatio;
+        const penalty = deficit * (1.10 - crop.drought_tolerance * 0.60);
+        waterFactor = Math.max(0.35, 1.0 - penalty);
+      }
+
+      let tempFactor = 0.45;
+      if (this.temperature >= crop.min_temp && this.temperature <= crop.max_temp) {
+        const tempDist = Math.abs(this.temperature - crop.optimal_temp);
+        tempFactor = Math.max(0.65, 1.04 - tempDist * 0.045);
+      }
+
+      const weatherFactor = Math.max(0.30, Math.min(1.18, waterFactor * tempFactor));
+      const soilFactor = Math.max(0.40, Math.min(1.20, farmer.soil_fertility / 0.85));
+      const experienceFactor = 1.0 + (farmer.experience - 15) * 0.005;
+
+      const realizedYield = crop.base_yield * weatherFactor * soilFactor * experienceFactor;
+      farmer.yield_per_ha = Math.max(0.5, parseFloat(realizedYield.toFixed(2)));
       farmer.total_production = parseFloat((farmer.yield_per_ha * farmer.crop_area).toFixed(1));
-      supplies[farmer.current_crop] += farmer.total_production;
+
+      supplies[crop.name] += farmer.total_production;
       totalBasinProduction += farmer.total_production;
-
-      // Soil update
-      const soilLoss = cropDef.soil_depletion;
-      const soilRegen = 0.025;
-      farmer.soil_fertility = Math.max(0.45, Math.min(1.0, farmer.soil_fertility - soilLoss + soilRegen));
     }
 
-    // STEP 9, 10, 11: Market Clearing Prices
-    const baseDemands: Record<string, number> = { Wheat: 1800, Rice: 2100, Maize: 2400 };
-    for (const [cropName, cropDef] of Object.entries(CROPS)) {
-      const supply = Math.max(100, supplies[cropName]);
-      const baseDem = baseDemands[cropName];
-      // Price elasticity formula
-      const rawPrice = cropDef.base_price * Math.pow(baseDem / supply, 0.45);
-      this.marketPrices[cropName] = Math.max(cropDef.base_price * 0.55, Math.min(cropDef.base_price * 1.95, rawPrice));
-    }
+    // -------------------------------------------------------------
+    // STEP 8: Update Soil Dynamics (Regional & Parcel-Specific)
+    // -------------------------------------------------------------
+    const moistureRecharge = Math.min(1.0, this.rainfall / 800.0);
+    this.soilMoisture = Math.max(0.15, Math.min(0.95, 0.35 * this.soilMoisture + 0.65 * moistureRecharge));
 
-    // STEP 12, 13, 14: Revenue & Farmer Profit
     for (const farmer of this.farmers) {
-      const cropDef = CROPS[farmer.current_crop];
+      const crop = CROPS[farmer.current_crop];
+      const recharge = 0.018;
+      farmer.soil_fertility = Math.max(
+        0.35,
+        Math.min(0.98, parseFloat((farmer.soil_fertility - crop.soil_depletion + recharge).toFixed(3)))
+      );
+    }
+
+    const meanSoil = this.getMeanSoilFertility();
+    const qualityDrift = meanSoil < 0.55 ? -0.005 : 0.002;
+    this.soilQuality = Math.max(0.40, Math.min(0.95, parseFloat((this.soilQuality + qualityDrift).toFixed(3))));
+
+    // -------------------------------------------------------------
+    // STEP 10 & 11: Market Clearing Prices (Inverse Price Elasticity)
+    // -------------------------------------------------------------
+    for (const [cropName, crop] of Object.entries(CROPS)) {
+      const supply = supplies[cropName] || 0;
+      const effectiveSupply = Math.max(20.0, supply);
+      const demandRatio = BASELINE_DEMANDS[cropName] / effectiveSupply;
+      const rawMult = Math.pow(demandRatio, PRICE_ELASTICITY);
+      const boundedMult = Math.max(0.60, Math.min(2.10, rawMult));
+      this.marketPrices[cropName] = parseFloat((crop.base_price * boundedMult).toFixed(2));
+    }
+
+    // -------------------------------------------------------------
+    // STEP 12, 13 & 14: Revenue, Costs & Farmer Profit
+    // -------------------------------------------------------------
+    let totalBasinProfit = 0.0;
+    for (const farmer of this.farmers) {
+      const crop = CROPS[farmer.current_crop];
       const price = this.marketPrices[farmer.current_crop];
       farmer.revenue = Math.round(farmer.total_production * price);
-      farmer.cost = Math.round(farmer.crop_area * cropDef.base_cost);
+      farmer.cost = Math.round(farmer.crop_area * crop.base_cost);
       farmer.profit = farmer.revenue - farmer.cost;
-      farmer.cash += farmer.profit;
+      farmer.cash = Math.round(farmer.cash + farmer.profit);
       farmer.historical_profits.push(farmer.profit);
       farmer.historical_crops.push(farmer.current_crop);
       totalBasinProfit += farmer.profit;
     }
 
+    // -------------------------------------------------------------
     // STEP 15: Store Historical Telemetry
+    // -------------------------------------------------------------
     const avgProfit = Math.round(totalBasinProfit / this.farmers.length);
-    const meanSoil = this.farmers.reduce((acc, f) => acc + f.soil_fertility, 0) / this.farmers.length;
-    const cropDistribution = {
-      Wheat: this.farmers.filter((f) => f.current_crop === 'Wheat').length,
-      Rice: this.farmers.filter((f) => f.current_crop === 'Rice').length,
-      Maize: this.farmers.filter((f) => f.current_crop === 'Maize').length,
-    };
+    const totalProdRounded = parseFloat(totalBasinProduction.toFixed(1));
 
     const historyEntry: HistoryPoint = {
       year,
@@ -268,32 +419,37 @@ export class DeterministicSimulationEngine {
       temp_c: this.temperature,
       condition: this.weatherCondition,
       water_storage_m3: this.waterStorageM3,
-      water_usage_m3: totalWaterDemand,
-      water_stress_ratio: parseFloat(waterStressRatio.toFixed(2)),
-      soil_fertility: parseFloat(meanSoil.toFixed(3)),
-      total_production: totalBasinProduction,
+      water_usage_m3: actualWaterUsed,
+      water_stress_ratio: waterStressRatio,
+      soil_fertility: meanSoil,
+      total_production: totalProdRounded,
       average_farmer_profit: avgProfit,
-      crop_distribution: cropDistribution,
+      crop_distribution: { ...cropCounts },
       market_prices: { ...this.marketPrices },
-      market_supplies: { ...supplies },
+      market_supplies: {
+        Wheat: parseFloat(supplies.Wheat.toFixed(1)),
+        Rice: parseFloat(supplies.Rice.toFixed(1)),
+        Maize: parseFloat(supplies.Maize.toFixed(1)),
+      },
     };
-
     this.history.push(historyEntry);
 
-    // Event log
+    const dominantCrop = Object.entries(cropCounts).sort((a, b) => b[1] - a[1])[0][0];
+    const dominantPct = Math.round((cropCounts[dominantCrop] / this.farmers.length) * 100);
+
     this.eventLogs.push({
       year,
       title: `Year ${year} Harvest & Market Equilibrium`,
       condition: this.weatherCondition,
-      summary: `Climate realized as ${this.weatherCondition} (${this.rainfall.toFixed(0)}mm rain, ${this.temperature.toFixed(1)}°C). Total water demand: ${(totalWaterDemand / 1000).toFixed(0)}k m³ (Stress: ${waterStressRatio.toFixed(2)}). Total harvest: ${Math.round(totalBasinProduction).toLocaleString()} t. Mean farmer profit: $${avgProfit.toLocaleString()}.`,
+      summary: `Weather: ${this.weatherCondition} (${this.rainfall.toFixed(1)} mm, ${this.rainfallAnomalyPct >= 0 ? '+' : ''}${this.rainfallAnomalyPct.toFixed(1)}%; ${this.temperature.toFixed(1)} °C). Crop mix: ${dominantPct}% ${dominantCrop} (${cropCounts.Wheat}W / ${cropCounts.Rice}R / ${cropCounts.Maize}M). Basin extraction: ${Math.round(actualWaterUsed / 1000).toLocaleString()}k m³ (stress: ${waterStressRatio.toFixed(2)}). Harvest: ${Math.round(totalProdRounded).toLocaleString()} t. Mean profit: $${avgProfit.toLocaleString()}.`,
       key_metrics: {
         rainfall_mm: this.rainfall,
         temp_c: this.temperature,
         water_storage_m3: this.waterStorageM3,
-        water_usage_m3: totalWaterDemand,
-        total_production_t: Math.round(totalBasinProduction),
+        water_usage_m3: actualWaterUsed,
+        total_production_t: Math.round(totalProdRounded),
         avg_profit_usd: avgProfit,
-        mean_fertility: parseFloat(meanSoil.toFixed(3)),
+        mean_fertility: meanSoil,
       },
     });
 
@@ -310,7 +466,7 @@ export class DeterministicSimulationEngine {
 
   public getState(): SimulationState {
     const latest = this.history.length > 0 ? this.history[this.history.length - 1] : null;
-    const meanSoil = this.farmers.reduce((acc, f) => acc + f.soil_fertility, 0) / this.farmers.length;
+    const meanSoil = this.getMeanSoilFertility();
     const cropDist = {
       Wheat: this.farmers.filter((f) => f.current_crop === 'Wheat').length,
       Rice: this.farmers.filter((f) => f.current_crop === 'Rice').length,
@@ -322,9 +478,9 @@ export class DeterministicSimulationEngine {
       max_years: this.maxYears,
       seed: this.seed,
       environment: {
-        name: 'Regional Basin 1',
+        name: 'Valle Verde Agricultural Basin',
         area: 1000,
-        water_availability: this.waterStorageM3,
+        water_availability: parseFloat(this.waterAvailability.toFixed(3)),
         water_storage_m3: this.waterStorageM3,
         water_usage_m3: latest ? latest.water_usage_m3 : 0,
         water_stress_ratio: latest ? latest.water_stress_ratio : 0.0,
@@ -335,16 +491,20 @@ export class DeterministicSimulationEngine {
         temperature_anomaly: this.temperatureAnomaly,
         soil: {
           fertility: meanSoil,
-          organic_matter_pct: meanSoil * 4.5,
+          organic_matter_pct: parseFloat((meanSoil * 4.5).toFixed(2)),
           degradation_rate: 0.03,
         },
       },
       market: {
         prices: { ...this.marketPrices },
-        base_prices: { Wheat: 220.0, Rice: 340.0, Maize: 190.0 },
-        supplies: latest ? latest.market_supplies : { Wheat: 0, Rice: 0, Maize: 0 },
-        demands: { Wheat: 1800, Rice: 2100, Maize: 2400 },
-        elasticity: -0.5,
+        base_prices: {
+          Wheat: CROPS.Wheat.base_price,
+          Rice: CROPS.Rice.base_price,
+          Maize: CROPS.Maize.base_price,
+        },
+        supplies: latest ? { ...latest.market_supplies } : { Wheat: 0, Rice: 0, Maize: 0 },
+        demands: { ...BASELINE_DEMANDS },
+        elasticity: -PRICE_ELASTICITY,
       },
       aggregate_statistics: {
         total_production: latest ? latest.total_production : 0,

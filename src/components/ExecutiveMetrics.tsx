@@ -16,7 +16,7 @@ export const ExecutiveMetrics: React.FC<ExecutiveMetricsProps> = ({ state }) => 
     );
   }
 
-  const { current_year, max_years, environment, aggregate_statistics, market } = state;
+  const { current_year, max_years, environment, aggregate_statistics } = state;
   const waterStorageM3 = environment.water_storage_m3;
   const waterStress = environment.water_stress_ratio;
   const avgProfit = aggregate_statistics.average_farmer_profit;

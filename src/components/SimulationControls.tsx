@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface SimulationControlsProps {
   currentYear: number;
@@ -27,6 +27,10 @@ export const SimulationControls: React.FC<SimulationControlsProps> = ({
   const [showSeedDialog, setShowSeedDialog] = useState<boolean>(false);
   const isFinished = currentYear >= maxYears;
 
+  useEffect(() => {
+    setCustomSeed(seed);
+  }, [seed]);
+
   const handleApplySeed = (e: React.FormEvent) => {
     e.preventDefault();
     onReset(customSeed);
@@ -42,8 +46,10 @@ export const SimulationControls: React.FC<SimulationControlsProps> = ({
           disabled={isSimulating || isFinished}
           className="px-4 py-2 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 disabled:bg-slate-300 disabled:cursor-not-allowed transition-colors rounded-xs shadow-xs flex items-center gap-1.5 cursor-pointer"
         >
-          <span>Step 1 Year</span>
-          <span className="font-mono text-emerald-200 text-xs">({currentYear + 1})</span>
+          <span>{isFinished ? 'Horizon Complete' : 'Step 1 Year'}</span>
+          {!isFinished && (
+            <span className="font-mono text-emerald-200 text-xs">({currentYear + 1})</span>
+          )}
         </button>
 
         <button

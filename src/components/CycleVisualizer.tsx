@@ -29,11 +29,16 @@ export const CycleVisualizer: React.FC<CycleVisualizerProps> = ({ logs, currentY
     <div className="space-y-6">
       {/* 15-Step Cycle Section */}
       <div className="bg-white border border-slate-200 p-5 rounded-xs">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-slate-900">15-Step Deterministic Annual Cycle</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Strict sequential execution order executed by the simulation engine on every annual iteration.
-          </p>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">15-Step Deterministic Annual Cycle</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Strict sequential execution order executed by the simulation engine on every annual iteration.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-600 bg-slate-100 px-2 py-1 rounded-xs tabular-nums">
+            {currentYear === 0 ? 'Baseline (Year 0)' : `Completed: ${currentYear} ${currentYear === 1 ? 'cycle' : 'cycles'}`}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">

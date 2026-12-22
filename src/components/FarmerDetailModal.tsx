@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   LineChart,
   Line,
@@ -16,6 +16,15 @@ interface FarmerDetailModalProps {
 }
 
 export const FarmerDetailModal: React.FC<FarmerDetailModalProps> = ({ farmer, onClose }) => {
+  useEffect(() => {
+    if (!farmer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [farmer, onClose]);
+
   if (!farmer) return null;
 
   // Build longitudinal trajectory from historical arrays
@@ -29,8 +38,14 @@ export const FarmerDetailModal: React.FC<FarmerDetailModalProps> = ({ farmer, on
   const totalCumulativeProfit = (farmer.historical_profits || []).reduce((acc, p) => acc + p, 0);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-300 w-full max-w-3xl rounded-xs shadow-xl max-h-[90vh] overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-slate-300 w-full max-w-3xl rounded-xs shadow-xl max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div>
